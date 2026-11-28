@@ -17,19 +17,38 @@ enum API {
             .trimmingCharacters(in: .whitespacesAndNewlines)
             .trimmingCharacters(in: CharacterSet(charactersIn: "/"))
     }
-    static var key: String { UserDefaults.standard.string(forKey: "apiKey") ?? "" }
+    static var key: String {
+        (UserDefaults.standard.string(forKey: "apiKey") ?? "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    static var rootBase: String {
+        var b = base
+        if b.hasSuffix("/source.json") {
+            b = String(b.dropLast("/source.json".count))
+        }
+        if b.hasSuffix("/api") {
+            b = String(b.dropLast("/api".count))
+        }
+        return b.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+    }
 
     static func enc(_ s: String) -> String {
         s.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? s
     }
 
     static func req(_ path: String, _ method: String = "GET", json: [String: Any]? = nil) throws -> URLRequest {
-        guard !base.isEmpty else { throw APIError.noServer }
-        guard let url = URL(string: base + path) else { throw APIError.badURL }
+        let b = rootBase
+        guard !b.isEmpty else { throw APIError.noServer }
+        let normalizedPath = path.hasPrefix("/") ? path : "/\(path)"
+        guard let url = URL(string: b + normalizedPath) else { throw APIError.badURL }
         var r = URLRequest(url: url)
         r.httpMethod = method
         r.timeoutInterval = 60
-        r.setValue(key, forHTTPHeaderField: "X-API-Key")
+        r.cachePolicy = .reloadIgnoringLocalCacheData
+        if !key.isEmpty {
+            r.setValue(key, forHTTPHeaderField: "X-API-Key")
+        }
         if let json = json {
             r.setValue("application/json", forHTTPHeaderField: "Content-Type")
             r.httpBody = try JSONSerialization.data(withJSONObject: json)
@@ -55,9 +74,26 @@ enum API {
         return (try? JSONSerialization.jsonObject(with: d) as? [String: Any]) ?? [:]
     }
 
+    private struct SourcePayload: Decodable {
+        let name: String?
+        let identifier: String?
+        let subtitle: String?
+        let description: String?
+        let apps: [AppItem]?
+    }
+
+    private static func fetchSourceJSON() async throws -> SourcePayload {
+        try await send(try req("/source.json"), SourcePayload.self)
+    }
+
     // MARK: Apps
     static func apps() async throws -> [AppItem] {
-        try await send(try req("/api/apps"), [AppItem].self)
+        do {
+            return try await send(try req("/api/apps"), [AppItem].self)
+        } catch {
+            let payload = try await fetchSourceJSON()
+            return payload.apps ?? []
+        }
     }
 
     static func updateApp(_ a: AppItem) async throws -> AppItem {
@@ -81,18 +117,38 @@ enum API {
     }
 
     static func upload(_ file: URL) async throws -> AppItem {
-        guard !base.isEmpty else { throw APIError.noServer }
-        var c = URLComponents(string: base + "/api/upload")
+        let b = rootBase
+        guard !b.isEmpty else { throw APIError.noServer }
+        var c = URLComponents(string: b + "/api/upload")
         c?.queryItems = [URLQueryItem(name: "filename", value: file.lastPathComponent)]
         guard let url = c?.url else { throw APIError.badURL }
         var r = URLRequest(url: url)
         r.httpMethod = "POST"
         r.timeoutInterval = 3600
-        r.setValue(key, forHTTPHeaderField: "X-API-Key")
+        r.cachePolicy = .reloadIgnoringLocalCacheData
+        if !key.isEmpty {
+            r.setValue(key, forHTTPHeaderField: "X-API-Key")
+        }
         r.setValue("application/octet-stream", forHTTPHeaderField: "Content-Type")
         let (d, resp) = try await URLSession.shared.upload(for: r, fromFile: file)
         try check(resp, d)
         return try JSONDecoder().decode(AppItem.self, from: d)
+    }
+
+    static func downloadIPAInApp(from urlString: String) async throws -> URL {
+        guard let url = URL(string: urlString) else { throw APIError.badURL }
+        var r = URLRequest(url: url)
+        r.timeoutInterval = 120
+        r.cachePolicy = .reloadIgnoringLocalCacheData
+        let (tempURL, resp) = try await URLSession.shared.download(for: r)
+        try check(resp, Data())
+        let dest = FileManager.default.temporaryDirectory
+            .appendingPathComponent("inapp_\(UUID().uuidString).ipa")
+        if FileManager.default.fileExists(atPath: dest.path) {
+            try FileManager.default.removeItem(at: dest)
+        }
+        try FileManager.default.moveItem(at: tempURL, to: dest)
+        return dest
     }
 
     // MARK: Channel
@@ -102,7 +158,7 @@ enum API {
     }
 
     static func jobs() async throws -> [Job] {
-        try await send(try req("/api/jobs"), [Job].self)
+        (try? await send(try req("/api/jobs"), [Job].self)) ?? []
     }
 
     // MARK: Telegram login
@@ -123,7 +179,20 @@ enum API {
 
     // MARK: Source info
     static func source() async throws -> SourceInfo {
-        try await send(try req("/api/source"), SourceInfo.self)
+        do {
+            return try await send(try req("/api/source"), SourceInfo.self)
+        } catch {
+            let payload = try await fetchSourceJSON()
+            return SourceInfo(
+                name: payload.name ?? "",
+                identifier: payload.identifier ?? "",
+                subtitle: payload.subtitle ?? "",
+                description: payload.description ?? "",
+                iconURL: "",
+                storageChannelLink: UserDefaults.standard.string(forKey: "storageChannelLink") ?? "",
+                autoChannelDownload: true
+            )
+        }
     }
 
     static func saveSource(_ s: SourceInfo) async throws {
