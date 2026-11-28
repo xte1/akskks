@@ -1,9 +1,9 @@
 {
-  "name": "Telegram IPA Source",
+  "name": "Azawy",
   "identifier": "com.example.source",
-  "subtitle": "GitHub Pages Source",
-  "description": "GitHub Pages IPA Source",
+  "subtitle": "@ipaomtk",
+  "description": "Built on GitHub from https://t.me/ipaomtk (no server IPA storage)",
   "iconURL": "",
-  "storageChannelLink": "",
+  "storageChannelLink": "https://t.me/ipaomtk",
   "autoChannelDownload": true
 }
