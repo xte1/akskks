@@ -1,0 +1,9 @@
+{
+  "name": "Telegram IPA Source",
+  "identifier": "com.example.source",
+  "subtitle": "GitHub Pages Source",
+  "description": "GitHub Pages IPA Source",
+  "iconURL": "",
+  "storageChannelLink": "",
+  "autoChannelDownload": true
+}

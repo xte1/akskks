@@ -1,0 +1,8 @@
+{
+  "name": "Telegram IPA Source",
+  "identifier": "com.example.source",
+  "subtitle": "GitHub Pages Source",
+  "description": "Run 'Build IPA Source JSON' workflow in GitHub Actions to populate apps from your Telegram channel.",
+  "apps": [],
+  "news": []
+}
